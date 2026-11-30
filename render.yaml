@@ -1,0 +1,17 @@
+# One-click deploy on Render's free plan: New → Blueprint → pick this repo.
+# Add GROQ or GEMINI API keys in the Render dashboard (they are not stored in the repo).
+services:
+  - type: web
+    name: sohogi-agents
+    runtime: docker
+    plan: free
+    healthCheckPath: /api/health
+    envVars:
+      - key: Llm__DefaultProvider
+        value: groq
+      - key: Llm__Providers__groq__ApiKey
+        sync: false
+      - key: Llm__Providers__gemini__ApiKey
+        sync: false
+      - key: Runs__MaxConcurrentRuns
+        value: "1"

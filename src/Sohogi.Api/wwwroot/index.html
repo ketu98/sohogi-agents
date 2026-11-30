@@ -1,0 +1,76 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Sohogi — Multi-Agent Research Workspace</title>
+  <meta name="description" content="Ask a question and watch a team of AI agents plan, research, analyse, write and review a cited report.">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22%3E%3Ccircle cx=%2250%22 cy=%2250%22 r=%2240%22 fill=%22none%22 stroke=%22%237c9cff%22 stroke-width=%2210%22/%3E%3Ccircle cx=%2250%22 cy=%2250%22 r=%2214%22 fill=%22%237c9cff%22/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <header class="top">
+    <div class="brand">
+      <span class="logo" aria-hidden="true">◎</span>
+      <div>
+        <h1>Sohogi</h1>
+        <p>A team of AI agents that researches any question and writes a cited report.</p>
+      </div>
+    </div>
+  </header>
+
+  <main>
+    <section class="ask card">
+      <form id="ask-form">
+        <label for="question">Your question</label>
+        <textarea id="question" rows="3" maxlength="500"
+          placeholder="e.g. How did India's UPI become the world's largest real-time payment system?" required></textarea>
+        <div class="examples" id="examples">
+          <button type="button" class="chip">How does the James Webb Space Telescope see the early universe?</button>
+          <button type="button" class="chip">Why did the Chandrayaan-3 landing matter for India?</button>
+          <button type="button" class="chip">How do vaccines train the immune system?</button>
+        </div>
+        <div class="controls">
+          <label class="model">Model
+            <select id="provider"></select>
+          </label>
+          <button type="submit" id="run-btn" class="primary">Run the agents</button>
+        </div>
+        <p class="error" id="form-error" role="alert" hidden></p>
+      </form>
+    </section>
+
+    <section class="team" aria-label="Agent team">
+      <article class="agent" data-agent="Super Agent"><span class="dot"></span><h3>Super Agent</h3><p>Plans and supervises</p><small class="state">Idle</small></article>
+      <article class="agent" data-agent="Researcher"><span class="dot"></span><h3>Researchers</h3><p>Search and take cited notes</p><small class="state">Idle</small></article>
+      <article class="agent" data-agent="Analyst"><span class="dot"></span><h3>Analyst</h3><p>Finds patterns and gaps</p><small class="state">Idle</small></article>
+      <article class="agent" data-agent="Writer"><span class="dot"></span><h3>Writer</h3><p>Drafts the report</p><small class="state">Idle</small></article>
+      <article class="agent" data-agent="Reviewer"><span class="dot"></span><h3>Reviewer</h3><p>Scores and sends back</p><small class="state">Idle</small></article>
+    </section>
+
+    <div class="grid">
+      <section class="card activity">
+        <h2>Live activity</h2>
+        <ol id="log" class="log"><li class="muted">Ask a question to start.</li></ol>
+      </section>
+
+      <section class="card report" id="report-card" hidden>
+        <div class="report-head">
+          <h2>Report</h2>
+          <div class="report-actions">
+            <span id="report-meta" class="muted"></span>
+            <button type="button" id="copy-btn" class="ghost">Copy Markdown</button>
+            <button type="button" id="download-btn" class="ghost">Download .md</button>
+          </div>
+        </div>
+        <article id="report" class="markdown"></article>
+        <h3>Sources</h3>
+        <ol id="sources" class="sources"></ol>
+      </section>
+    </div>
+  </main>
+
+  <footer>Built by Aniket Ghosh · .NET 8 · ASP.NET Core · OpenAI-compatible LLMs (Ollama, Groq, Gemini)</footer>
+  <script src="app.js"></script>
+</body>
+</html>
