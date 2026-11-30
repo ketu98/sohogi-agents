@@ -15,23 +15,35 @@ public sealed partial class OpenAiCompatibleClient : ILlmClient
 {
     private readonly HttpClient _http;
     private readonly LlmProviderOptions _options;
+    private readonly SemaphoreSlim _resolveLock = new(1, 1);
+    private string _model;
+    private bool _modelResolved;
 
     public OpenAiCompatibleClient(HttpClient http, string providerName, LlmProviderOptions options)
     {
         _http = http;
         _options = options;
+        _model = options.Model;
         ProviderName = providerName;
     }
 
     public string ProviderName { get; }
-    public string Model => _options.Model;
+    /// <summary>The model actually in use (may differ from config after auto-resolution).</summary>
+    public string Model => _model;
 
     public async Task<string> CompleteAsync(IReadOnlyList<ChatMessage> messages, CancellationToken cancellationToken = default)
+    {
+        if (IsAuto(_model))
+            await ResolveModelAsync(cancellationToken);
+        return await SendAsync(messages, allowModelFallback: true, cancellationToken);
+    }
+
+    private async Task<string> SendAsync(IReadOnlyList<ChatMessage> messages, bool allowModelFallback, CancellationToken cancellationToken)
     {
         var url = _options.BaseUrl.TrimEnd('/') + "/chat/completions";
         var payload = new
         {
-            model = _options.Model,
+            model = _model,
             temperature = _options.Temperature,
             stream = false,
             messages = messages.Select(m => new { role = m.Role, content = m.Content }).ToArray()
@@ -75,6 +87,15 @@ public sealed partial class OpenAiCompatibleClient : ILlmClient
                 if (response.IsSuccessStatusCode)
                     return ParseContent(body);
 
+                // The provider retired this model: find a live one and try once more.
+                if (allowModelFallback && IsModelUnavailable(response.StatusCode, body))
+                {
+                    var failed = _model;
+                    await ResolveModelAsync(cancellationToken, exclude: failed);
+                    if (!string.Equals(_model, failed, StringComparison.OrdinalIgnoreCase))
+                        return await SendAsync(messages, allowModelFallback: false, cancellationToken);
+                }
+
                 var transient = response.StatusCode == HttpStatusCode.TooManyRequests || (int)response.StatusCode >= 500;
                 if (transient && attempt < attempts)
                 {
@@ -85,6 +106,87 @@ public sealed partial class OpenAiCompatibleClient : ILlmClient
                 throw new LlmException($"{ProviderName} returned {(int)response.StatusCode}: {Truncate(body, 300)}");
             }
         }
+    }
+
+    private static bool IsAuto(string model) => string.IsNullOrWhiteSpace(model) || model.Equals("auto", StringComparison.OrdinalIgnoreCase);
+
+    public static bool IsModelUnavailable(HttpStatusCode status, string body) =>
+        (status is HttpStatusCode.NotFound or HttpStatusCode.BadRequest) &&
+        (body.Contains("model_not_found", StringComparison.OrdinalIgnoreCase) ||
+         body.Contains("decommissioned", StringComparison.OrdinalIgnoreCase) ||
+         body.Contains("no longer available", StringComparison.OrdinalIgnoreCase) ||
+         (status == HttpStatusCode.NotFound && body.Contains("model", StringComparison.OrdinalIgnoreCase)));
+
+    /// <summary>Asks the provider which models are live and switches to the best preferred one.</summary>
+    private async Task ResolveModelAsync(CancellationToken ct, string? exclude = null)
+    {
+        await _resolveLock.WaitAsync(ct);
+        try
+        {
+            // Another agent running in parallel may already have switched models.
+            if (_modelResolved && !string.Equals(_model, exclude, StringComparison.OrdinalIgnoreCase) && !IsAuto(_model))
+                return;
+
+            using var request = new HttpRequestMessage(HttpMethod.Get, _options.BaseUrl.TrimEnd('/') + "/models");
+            if (!string.IsNullOrWhiteSpace(_options.ApiKey))
+                request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", _options.ApiKey);
+
+            IReadOnlyList<string> available;
+            try
+            {
+                using var response = await _http.SendAsync(request, ct);
+                if (!response.IsSuccessStatusCode) return;
+                available = ParseModelIds(await response.Content.ReadAsStringAsync(ct));
+            }
+            catch (HttpRequestException)
+            {
+                return;
+            }
+
+            var choice = PickModel(available, _options.ModelPreferences, exclude);
+            if (choice is not null)
+            {
+                _model = choice;
+                _modelResolved = true;
+            }
+        }
+        finally
+        {
+            _resolveLock.Release();
+        }
+    }
+
+    public static IReadOnlyList<string> ParseModelIds(string json)
+    {
+        using var doc = JsonDocument.Parse(json);
+        if (!doc.RootElement.TryGetProperty("data", out var data)) return [];
+        return data.EnumerateArray()
+            .Select(m => m.TryGetProperty("id", out var id) ? id.GetString() : null)
+            .Where(id => !string.IsNullOrWhiteSpace(id))
+            .Select(id => id!.StartsWith("models/", StringComparison.Ordinal) ? id["models/".Length..] : id!)
+            .ToList();
+    }
+
+    private static readonly string[] NonChatMarkers =
+        ["whisper", "tts", "embed", "guard", "image", "imagen", "audio", "live", "vision-preview", "veo", "omni", "transcribe", "moderation", "aqa", "learnlm"];
+
+    /// <summary>Takes the first live model matching the preference list, skipping non-chat models.</summary>
+    public static string? PickModel(IReadOnlyList<string> available, IReadOnlyList<string> preferences, string? exclude)
+    {
+        var candidates = available
+            .Where(id => !string.Equals(id, exclude, StringComparison.OrdinalIgnoreCase))
+            .Where(id => !NonChatMarkers.Any(m => id.Contains(m, StringComparison.OrdinalIgnoreCase)))
+            .ToList();
+
+        foreach (var preference in preferences)
+        {
+            var match = candidates
+                .Where(id => id.Contains(preference, StringComparison.OrdinalIgnoreCase))
+                .OrderByDescending(id => id, StringComparer.OrdinalIgnoreCase) // newest version numbers first
+                .FirstOrDefault();
+            if (match is not null) return match;
+        }
+        return candidates.FirstOrDefault();
     }
 
     /// <summary>Extracts the assistant text from a chat-completion response body.</summary>

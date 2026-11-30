@@ -81,6 +81,40 @@ public class InfrastructureTests
     }
 
     [Fact]
+    public async Task Client_switches_to_a_live_model_when_configured_one_is_retired()
+    {
+        var retired = new HttpResponseMessage(HttpStatusCode.NotFound)
+        {
+            Content = new StringContent("""{"error":{"message":"The model `old-70b` does not exist","code":"model_not_found"}}""")
+        };
+        var models = new HttpResponseMessage(HttpStatusCode.OK)
+        {
+            Content = new StringContent("""{"data":[{"id":"whisper-large-v3"},{"id":"llama-3.1-8b-instant"},{"id":"openai/gpt-oss-120b"}]}""")
+        };
+        var ok = new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("""{"choices":[{"message":{"content":"Hi"}}]}""") };
+        var handler = new QueueHandler(retired, models, ok);
+        var client = new OpenAiCompatibleClient(new HttpClient(handler), "groq", new LlmProviderOptions
+        {
+            BaseUrl = "https://example.test/v1", Model = "old-70b", ApiKey = "k",
+            ModelPreferences = ["llama-3.3-70b", "gpt-oss-120b", "llama"]
+        });
+
+        var reply = await client.CompleteAsync([ChatMessage.FromUser("hello")]);
+
+        Assert.Equal("Hi", reply);
+        Assert.Equal("openai/gpt-oss-120b", client.Model);
+        Assert.Equal("https://example.test/v1/models", handler.Requests[1].RequestUri!.ToString());
+    }
+
+    [Fact]
+    public void PickModel_strips_gemini_prefix_and_skips_non_chat_models()
+    {
+        var ids = OpenAiCompatibleClient.ParseModelIds("""{"data":[{"id":"models/gemini-3.8-flash-tts"},{"id":"models/gemini-3.7-flash"},{"id":"models/gemini-3.8-flash"}]}""");
+        Assert.Equal("gemini-3.8-flash", OpenAiCompatibleClient.PickModel(ids, ["gemini-3.8-flash", "flash"], exclude: null));
+        Assert.Equal("gemini-3.7-flash", OpenAiCompatibleClient.PickModel(ids, ["gemini-3.8-flash", "flash"], exclude: "gemini-3.8-flash"));
+    }
+
+    [Fact]
     public void Disabled_provider_is_not_configured()
     {
         Assert.False(new LlmProviderOptions { BaseUrl = "http://localhost:11434/v1", Model = "m", Enabled = false }.IsConfigured);

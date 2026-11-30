@@ -40,6 +40,13 @@ public sealed class LlmProviderOptions
     public int TimeoutSeconds { get; set; } = 180;
     public int MaxRetries { get; set; } = 3;
 
+    /// <summary>
+    /// Ordered name fragments used to pick a replacement when <see cref="Model"/> is "auto" or has been
+    /// retired by the provider, e.g. ["llama-3.3-70b", "gpt-oss-120b", "llama"]. The client asks the
+    /// provider's /models endpoint which models are live and takes the first match.
+    /// </summary>
+    public List<string> ModelPreferences { get; set; } = [];
+
     /// <summary>Set to false to hide a provider, e.g. Ollama on a cloud host where it isn't installed.</summary>
     public bool Enabled { get; set; } = true;
 
