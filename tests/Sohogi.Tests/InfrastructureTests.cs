@@ -114,6 +114,28 @@ public class InfrastructureTests
         Assert.Equal("gemini-3.7-flash", OpenAiCompatibleClient.PickModel(ids, ["gemini-3.8-flash", "flash"], exclude: "gemini-3.8-flash"));
     }
 
+    [Theory]
+    [InlineData("Rate limit reached. Please try again in 3.6525s. Need more tokens?", 3652.5)]
+    [InlineData("Quota exceeded. Please retry in 12s.", 12000)]
+    [InlineData("try again in 450ms", 450)]
+    public void ParseRetryHint_reads_provider_wait_times(string body, double expectedMs)
+    {
+        Assert.Equal(TimeSpan.FromMilliseconds(expectedMs), OpenAiCompatibleClient.ParseRetryHint(body));
+    }
+
+    [Fact]
+    public async Task Rate_limit_error_is_friendly_after_retries_run_out()
+    {
+        HttpResponseMessage Limited() => new(HttpStatusCode.TooManyRequests) { Content = new StringContent("try again in 0ms") };
+        var handler = new QueueHandler(Limited(), Limited());
+        var client = new OpenAiCompatibleClient(new HttpClient(handler), "groq",
+            new LlmProviderOptions { BaseUrl = "https://example.test/v1", Model = "m", MaxRetries = 1, MaxRateLimitRetries = 2 });
+
+        var ex = await Assert.ThrowsAsync<LlmException>(() => client.CompleteAsync([ChatMessage.FromUser("x")]));
+        Assert.Contains("rate limit", ex.Message);
+        Assert.Equal(2, handler.Requests.Count);
+    }
+
     [Fact]
     public void Disabled_provider_is_not_configured()
     {

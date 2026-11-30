@@ -16,5 +16,8 @@ services:
         sync: false
       - key: Llm__Providers__gemini__ApiKey
         sync: false
+      # Free tiers limit tokens per minute; two Researchers at a time stays under them.
+      - key: Orchestrator__MaxParallelResearch
+        value: "2"
       - key: Runs__MaxConcurrentRuns
         value: "1"

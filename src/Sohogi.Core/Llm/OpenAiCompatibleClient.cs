@@ -96,12 +96,21 @@ public sealed partial class OpenAiCompatibleClient : ILlmClient
                         return await SendAsync(messages, allowModelFallback: false, cancellationToken);
                 }
 
-                var transient = response.StatusCode == HttpStatusCode.TooManyRequests || (int)response.StatusCode >= 500;
-                if (transient && attempt < attempts)
+                // Free tiers rate-limit per minute, so 429s get more patience than server errors.
+                var rateLimited = response.StatusCode == HttpStatusCode.TooManyRequests;
+                var transient = rateLimited || (int)response.StatusCode >= 500;
+                var allowed = rateLimited ? Math.Max(attempts, _options.MaxRateLimitRetries) : attempts;
+                if (transient && attempt < allowed)
                 {
-                    await DelayAsync(attempt, response.Headers.RetryAfter?.Delta, cancellationToken);
+                    var wait = response.Headers.RetryAfter?.Delta ?? ParseRetryHint(body);
+                    await DelayAsync(attempt, wait, cancellationToken, rateLimited);
                     continue;
                 }
+
+                if (rateLimited)
+                    throw new LlmException(
+                        $"{ProviderName}'s free-tier rate limit was hit and didn't clear in time. " +
+                        "Wait a minute and try again, or switch to another model.");
 
                 throw new LlmException($"{ProviderName} returned {(int)response.StatusCode}: {Truncate(body, 300)}");
             }
@@ -204,12 +213,29 @@ public sealed partial class OpenAiCompatibleClient : ILlmClient
         }
     }
 
-    private static Task DelayAsync(int attempt, TimeSpan? retryAfter, CancellationToken ct)
+    private static Task DelayAsync(int attempt, TimeSpan? retryAfter, CancellationToken ct, bool rateLimited = false)
     {
-        var delay = retryAfter ?? TimeSpan.FromSeconds(Math.Pow(2, attempt));
-        if (delay > TimeSpan.FromSeconds(30)) delay = TimeSpan.FromSeconds(30);
-        return Task.Delay(delay, ct);
+        var delay = retryAfter.HasValue
+            ? retryAfter.Value + TimeSpan.FromMilliseconds(500 + Random.Shared.Next(1500)) // jitter so parallel agents don't retry in lockstep
+            : TimeSpan.FromSeconds(Math.Pow(2, attempt));
+        var cap = rateLimited ? TimeSpan.FromSeconds(65) : TimeSpan.FromSeconds(30);
+        return Task.Delay(delay > cap ? cap : delay, ct);
     }
+
+    /// <summary>Reads hints like "try again in 3.65s" (Groq) or "retry in 12s" (Gemini) from an error body.</summary>
+    public static TimeSpan? ParseRetryHint(string body)
+    {
+        var m = RetryHint().Match(body);
+        if (!m.Success || !double.TryParse(m.Groups[1].Value, System.Globalization.NumberStyles.Float,
+                System.Globalization.CultureInfo.InvariantCulture, out var value))
+            return null;
+        return m.Groups[2].Value.Equals("ms", StringComparison.OrdinalIgnoreCase)
+            ? TimeSpan.FromMilliseconds(value)
+            : TimeSpan.FromSeconds(value);
+    }
+
+    [GeneratedRegex(@"(?:try again|retry) in (\d+(?:\.\d+)?)\s*(ms|s)\b", RegexOptions.IgnoreCase)]
+    private static partial Regex RetryHint();
 
     private static string Truncate(string s, int max) => s.Length <= max ? s : s[..max] + "…";
 

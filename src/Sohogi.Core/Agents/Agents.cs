@@ -68,7 +68,8 @@ public sealed class ResearcherAgent(ILlmClient llm, ISearchProvider search)
         - Never invent facts or sources.
         """;
 
-    private const int MaxCharsPerSourceForModel = 3500;
+    // ~2,500 chars per source keeps each Researcher call around 2k tokens, friendly to free-tier limits.
+    private const int MaxCharsPerSourceForModel = 2500;
 
     public async Task<ResearchResult> ResearchAsync(ResearchTask task, int maxSources, CancellationToken ct)
     {

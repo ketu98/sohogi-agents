@@ -40,6 +40,9 @@ public sealed class LlmProviderOptions
     public int TimeoutSeconds { get; set; } = 180;
     public int MaxRetries { get; set; } = 3;
 
+    /// <summary>Extra patience for 429s: free tiers limit tokens per minute and ask you to wait seconds.</summary>
+    public int MaxRateLimitRetries { get; set; } = 8;
+
     /// <summary>
     /// Ordered name fragments used to pick a replacement when <see cref="Model"/> is "auto" or has been
     /// retired by the provider, e.g. ["llama-3.3-70b", "gpt-oss-120b", "llama"]. The client asks the
