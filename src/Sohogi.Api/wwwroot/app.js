@@ -24,6 +24,10 @@ async function loadProviders() {
       if (p.key === data.defaultProvider) opt.selected = true;
       providerSelect.appendChild(opt);
     }
+    if (!data.providers.some((p) => p.configured)) {
+      showError("No model is set up yet. Add a free Groq or Gemini API key on the server (see the README).");
+      runBtn.disabled = true;
+    }
   } catch {
     showError("Could not load the model list. Is the server running?");
   }

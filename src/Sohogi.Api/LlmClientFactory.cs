@@ -18,15 +18,19 @@ public sealed class LlmClientFactory(IHttpClientFactory httpClientFactory, LlmOp
     {
         get
         {
-            // Prefer the configured default; otherwise fall back to the first usable provider.
+            // Prefer the configured default; otherwise the first usable cloud provider, then any usable one.
             if (options.Providers.TryGetValue(options.DefaultProvider, out var p) && p.IsConfigured)
                 return options.DefaultProvider;
-            return options.Providers.FirstOrDefault(kv => kv.Value.IsConfigured).Key ?? options.DefaultProvider;
+            return options.Providers.FirstOrDefault(kv => kv.Value.IsConfigured && !kv.Value.IsLocal).Key
+                ?? options.Providers.FirstOrDefault(kv => kv.Value.IsConfigured).Key
+                ?? options.DefaultProvider;
         }
     }
 
+    // Disabled providers are hidden from the UI entirely.
     public IReadOnlyList<ProviderInfo> List() =>
         options.Providers
+            .Where(kv => kv.Value.Enabled)
             .Select(kv => new ProviderInfo(kv.Key,
                 string.IsNullOrWhiteSpace(kv.Value.DisplayName) ? kv.Key : kv.Value.DisplayName,
                 kv.Value.Model, kv.Value.IsConfigured))
@@ -37,7 +41,7 @@ public sealed class LlmClientFactory(IHttpClientFactory httpClientFactory, LlmOp
         client = null;
         var key = string.IsNullOrWhiteSpace(providerKey) ? DefaultProvider : providerKey;
 
-        if (!options.Providers.TryGetValue(key, out var provider))
+        if (!options.Providers.TryGetValue(key, out var provider) || !provider.Enabled)
         {
             error = $"Unknown provider '{key}'.";
             return false;

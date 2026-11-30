@@ -9,6 +9,9 @@ services:
     envVars:
       - key: Llm__DefaultProvider
         value: groq
+      # Ollama only runs on your own machine, so hide it on the hosted demo.
+      - key: Llm__Providers__ollama__Enabled
+        value: "false"
       - key: Llm__Providers__groq__ApiKey
         sync: false
       - key: Llm__Providers__gemini__ApiKey

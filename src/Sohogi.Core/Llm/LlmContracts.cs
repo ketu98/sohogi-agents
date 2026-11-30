@@ -40,7 +40,13 @@ public sealed class LlmProviderOptions
     public int TimeoutSeconds { get; set; } = 180;
     public int MaxRetries { get; set; } = 3;
 
+    /// <summary>Set to false to hide a provider, e.g. Ollama on a cloud host where it isn't installed.</summary>
+    public bool Enabled { get; set; } = true;
+
+    public bool IsLocal => Uri.TryCreate(BaseUrl, UriKind.Absolute, out var uri) && uri.IsLoopback;
+
     public bool IsConfigured =>
+        Enabled &&
         !string.IsNullOrWhiteSpace(BaseUrl) &&
         !string.IsNullOrWhiteSpace(Model) &&
         (!RequiresApiKey || !string.IsNullOrWhiteSpace(ApiKey));

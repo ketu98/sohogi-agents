@@ -62,6 +62,10 @@ public sealed partial class OpenAiCompatibleClient : ILlmClient
             }
             catch (HttpRequestException ex)
             {
+                if (_options.IsLocal)
+                    throw new LlmException(
+                        $"{ProviderName} isn't running on this server ({_options.BaseUrl}). " +
+                        "On the hosted demo, choose a cloud model like Groq or Gemini. Locally, start Ollama first.", ex);
                 throw new LlmException($"Could not reach {ProviderName} at {_options.BaseUrl}: {ex.Message}", ex);
             }
 

@@ -71,6 +71,28 @@ public class InfrastructureTests
     }
 
     [Fact]
+    public async Task Unreachable_local_model_gives_actionable_error()
+    {
+        var client = new OpenAiCompatibleClient(new HttpClient(new FailingHandler()), "ollama",
+            new LlmProviderOptions { BaseUrl = "http://localhost:11434/v1", Model = "m", MaxRetries = 1 });
+
+        var ex = await Assert.ThrowsAsync<LlmException>(() => client.CompleteAsync([ChatMessage.FromUser("x")]));
+        Assert.Contains("Groq or Gemini", ex.Message);
+    }
+
+    [Fact]
+    public void Disabled_provider_is_not_configured()
+    {
+        Assert.False(new LlmProviderOptions { BaseUrl = "http://localhost:11434/v1", Model = "m", Enabled = false }.IsConfigured);
+    }
+
+    private sealed class FailingHandler : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) =>
+            throw new HttpRequestException("Connection refused");
+    }
+
+    [Fact]
     public void Provider_requires_key_only_when_configured_to()
     {
         Assert.True(new LlmProviderOptions { BaseUrl = "http://localhost:11434/v1", Model = "llama3.1:8b" }.IsConfigured);
